@@ -1,147 +1,99 @@
 
-import numpy as np
-import pandas as pd
-from sklearn import tree
-from sklearn.model_selection import cross_val_score
-from sklearn.metrics import classification_report, roc_auc_score
-
-import pyswarms as ps
 import shap
 import matplotlib.pyplot as plt
 
-
-print("\nÁRVORE DE DECISÃO - SMOTE + PSO AMPLIADO")
-
-
-# 1. Carregar os dados
-df_treino = pd.read_csv("data/processed/smote/train.csv")
-df_teste = pd.read_csv("data/processed/smote/test.csv")
-
-X_treino = df_treino.drop(columns="Outcome")
-y_treino = df_treino["Outcome"]
-
-X_test = df_teste.drop(columns="Outcome")
-y_test = df_teste["Outcome"]
-
-
-# 2. Opções dos critérios
-criterion_options = ["gini", "entropy", "log_loss"]
-
-
-# 3. Função de avaliação das partículas
-def objective_function(particles):
-
-    costs = []
-
-    for particle in particles:
-
-        values = np.rint(particle).astype(int)
-
-        # Profundidade: 2 a 20 ou None
-        max_depth = None if values[0] == 21 else int(values[0])
-
-        # Demais hiperparâmetros
-        min_samples_leaf = int(values[1])
-        min_samples_split = int(values[2])
-
-        # Selecionar critério
-        criterion_index = int(np.clip(values[3], 0, 2))
-        criterion = criterion_options[criterion_index]
-
-        params = {
-            "max_depth": max_depth,
-            "min_samples_leaf": min_samples_leaf,
-            "min_samples_split": min_samples_split,
-            "criterion": criterion,
-            "random_state": 0
-        }
-
-        model = tree.DecisionTreeClassifier(**params)
-
-        # Avaliação com validação cruzada
-        scores = cross_val_score(
-            model,
-            X_treino,
-            y_treino,
-            cv=5,
-            scoring="roc_auc",
-            n_jobs=-1
-        )
-
-        # PSO minimiza a função de custo
-        costs.append(-scores.mean())
-
-    return np.array(costs)
-
-
-# 4. Configurar o PSO
-np.random.seed(0)
-
-options = {
-    "c1": 0.5,
-    "c2": 0.3,
-    "w": 0.9
-}
-
-# Limites dos hiperparâmetros
-bounds = (
-    np.array([2, 1, 2, 0]),
-    np.array([21, 100, 100, 2])
+from sklearn import tree
+from sklearn.model_selection import StratifiedKFold, GridSearchCV
+from sklearn.metrics import (
+    classification_report,
+    roc_auc_score
 )
 
-optimizer = ps.single.GlobalBestPSO(
-    n_particles=10,
-    dimensions=4,
-    options=options,
-    bounds=bounds
-)
+from src.data.loader import load_split
+from src.preprocessing.pipeline import build_pipeline
 
 
-# 5. Executar a otimização
-print("\nExecutando PSO...")
-
-best_cost, best_position = optimizer.optimize(
-    objective_function,
-    iters=20
-)
+print("\nÁRVORE DE DECISÃO - SMOTE + GRID SEARCH")
 
 
-# 6. Recuperar os melhores parâmetros
-best_values = np.rint(best_position).astype(int)
+# 1. Carregar os dados BRUTOS
+split = load_split()
 
-# Converter profundidade
-max_depth = None if best_values[0] == 21 else int(best_values[0])
+X_treino = split.X_train
+y_treino = split.y_train
 
-# Converter critério
-criterion_index = int(np.clip(best_values[3], 0, 2))
-
-best_params = {
-    "max_depth": max_depth,
-    "min_samples_leaf": int(best_values[1]),
-    "min_samples_split": int(best_values[2]),
-    "criterion": criterion_options[criterion_index]
-}
-
-print("\nMelhores parâmetros encontrados pelo PSO:")
-print(best_params)
-
-print("\nMelhor AUC na validação:", -best_cost)
+X_test = split.X_test
+y_test = split.y_test
 
 
-# 7. Criar e treinar a Árvore de Decisão
-dt = tree.DecisionTreeClassifier(
-    **best_params,
+# 2. Configurar validação cruzada
+cv = StratifiedKFold(
+    n_splits=5,
+    shuffle=True,
     random_state=0
 )
 
-dt.fit(X_treino, y_treino)
+
+# 3. Criar o modelo
+dt = tree.DecisionTreeClassifier(
+    random_state=0
+)
+
+pipeline = build_pipeline(
+    estimator=dt,
+    sampling="smote"
+)
 
 
-# 8. Avaliar o modelo
-print("\nTraining Accuracy:", dt.score(X_treino, y_treino))
-print("Testing Accuracy:", dt.score(X_test, y_test))
+# 4. Definir os hiperparâmetros e opções de busca
+param_grid = {
+    "model__max_depth": [2, 5, 10, 15, 20, None],
 
-X_test_prediction = dt.predict(X_test)
+    "model__min_samples_leaf": [1, 10, 20, 30, 50, 75, 100],
+
+    "model__min_samples_split": [2, 10, 20, 40, 60, 80, 100],
+
+    "model__criterion": ["gini", "entropy", "log_loss"]
+}
+
+
+# 5. Configurar o Grid Search
+grid_search = GridSearchCV(
+    estimator=pipeline,
+    param_grid=param_grid,
+    scoring="roc_auc",
+    cv=cv,
+    n_jobs=-1,
+    error_score="raise",
+    verbose=1
+)
+
+
+# 6. Executar a otimização
+print("\nExecutando Grid Search...")
+
+grid_search.fit(X_treino, y_treino)
+
+
+# 7. Recuperar os melhores hiperparâmetros
+print("\nMelhores parâmetros encontrados pelo Grid Search:")
+print(grid_search.best_params_)
+
+print("\nMelhor AUC na validação:")
+print(grid_search.best_score_)
+
+
+# 8. Recuperar o melhor pipeline
+final_pipeline = grid_search.best_estimator_
+
+
+# 9. Avaliar o modelo
+print("\nTraining Accuracy:", final_pipeline.score(X_treino, y_treino))
+
+print("Testing Accuracy:", final_pipeline.score(X_test, y_test))
+
+
+X_test_prediction = final_pipeline.predict(X_test)
 
 print("\nRelatório de classificação:")
 print(classification_report(
@@ -150,18 +102,37 @@ print(classification_report(
     zero_division=0
 ))
 
-X_test_probability = dt.predict_proba(X_test)[:, 1]
 
-print("AUC:", roc_auc_score(y_test, X_test_probability))
+X_test_probability = final_pipeline.predict_proba(X_test)[:, 1]
 
-
-# 9. Aplicar SHAP
-explainer = shap.TreeExplainer(dt)
-shap_values = explainer(X_test)
+print("\nAUC no conjunto de teste:")
+print(roc_auc_score(y_test, X_test_probability))
 
 
-# 10. Gerar gráficos SHAP
-shap.plots.bar(shap_values[:, :, 1])
-shap.plots.beeswarm(shap_values[:, :, 1])
+# 10. Preparar os dados para SHAP
+clinical = final_pipeline.named_steps["clinical"]
+scaler = final_pipeline.named_steps["scale"]
+
+X_test_clinical = clinical.transform(X_test)
+X_test_scaled = scaler.transform(X_test_clinical)
+
+
+# 11. Aplicar SHAP na árvore treinada
+explainer = shap.TreeExplainer(
+    final_pipeline.named_steps["model"]
+)
+
+shap_values = explainer(X_test_scaled)
+
+
+# Selecionar a classe positiva quando houver saída para duas classes
+if len(shap_values.shape) == 3:
+    shap_values = shap_values[:, :, 1]
+
+
+# 12. Gerar gráficos SHAP
+shap.plots.bar(shap_values)
+
+shap.plots.beeswarm(shap_values)
 
 plt.show()
