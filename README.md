@@ -1,20 +1,64 @@
-# Projeto de Inteligência Artificial — Nome Provisório
+# Análise de Sentimento em Avaliações de Filmes
 
-Template educacional para o desenvolvimento de um projeto acadêmico de Machine Learning na disciplina de Inteligência Artificial. Este repositório fornece apenas uma organização inicial: a definição do problema, a análise dos dados, os modelos e os experimentos deverão ser desenvolvidos pela equipe.
+Modelo de classificação que analisa avaliações de filmes escritas por usuários e prevê se a opinião é positiva ou negativa.
 
 ## Equipe
 
-**Nome da equipe:** _preencher_
-
 | Integrante | Conta no GitHub | Responsabilidade inicial |
 | --- | --- | --- |
-| Nome completo | `@usuario` | A definir |
-| Nome completo | `@usuario` | A definir |
-| Nome completo | `@usuario` | A definir |
+| Kaick José Pita de Mendonça Lopes | [`@Kaickpl`](https://github.com/Kaickpl) | Liderança e organização do projeto |
+| Marcelo Arthur | [`@mwrcelin`](https://github.com/mwrcelin) | | A definir |
+| Vinicius Gabriel Santos Bezerra | [`@ViniGS2`](https://github.com/ViniGS2) | | A definir |
+| Glauco Cordeiro Siqueira| [`@Glauco-Siq`](https://github.com/Glauco-Siq) | | A definir |
+| Maria Gabriela Santos Melo| [`@gabigabi210`](https://github.com/gabigabi210)| | A definir |
 
-## Descrição geral
+## Sobre o Projeto
 
-Preencha esta seção com uma visão geral do projeto, incluindo o problema estudado, sua relevância, os objetivos e, quando definido, o conjunto de dados que será utilizado. Não inclua aqui resultados que ainda não tenham sido obtidos ou avaliados pela equipe.
+Todo dia milhares de pessoas escrevem opiniões sobre filmes em sites como IMDb, Letterboxd e Rotten Tomatoes. Ler tudo manualmente é inviável. Este projeto aplica técnicas de Processamento de Linguagem Natural (PLN) e Aprendizado de Máquina para automatizar essa leitura: dado o texto de uma avaliação, o modelo classifica o sentimento expresso pelo autor.
+
+Trata-se de um problema de classificação binária supervisionada. O modelo aprende a partir de um conjunto de avaliações já rotuladas como positivas ou negativas e, depois de treinado, consegue classificar textos que nunca viu antes.
+
+Objetivos
+- Construir uma base de dados de avaliações de filmes rotuladas por sentimento
+- Aplicar técnicas de pré-processamento textual (limpeza, tokenização, remoção de stopwords)
+- Representar o texto em formato numérico através de vetorização
+- Treinar e comparar diferentes algoritmos de classificação
+- Avaliar o desempenho dos modelos com métricas apropriadas
+- Identificar qual abordagem oferece o melhor resultado para o problema
+
+# Base de dados
+
+Fonte: https://www.kaggle.com/datasets/lakshmi25npathi/imdb-dataset-of-50k-movie-reviews
+
+Atributos:
+
+review: Texto da avaliação escrita pelo usuário.
+
+sentimento:	Rótulo da classe: positivo ou negativo
+
+## Fluxo de dados v2
+
+O fluxo ativo utiliza 5 mil avaliações, selecionadas de forma estratificada e
+reproduzível a partir do arquivo original `data/raw/IMDB_Dataset.csv`. Os textos
+seguem diretamente para a geração de embeddings; não há etapa de normalização.
+
+Execute os passos abaixo a partir da raiz do repositório:
+
+```bash
+python -m src.data.prepare_dataset
+python -m src.preprocessing.encoding_v2
+python -m src.preprocessing.embedding_v2
+```
+
+Os arquivos gerados ficam em `data/processed/`, que é ignorado pelo Git.
+Os quatro modelos ativos (`logistic_regression_v2`, `knn_v2`,
+`decision_tree_v2` e `mlp_v2`) consomem `IMDB_5k_embeddings_v2.csv`.
+
+O extrator de características padrão é
+[`distilbert/distilbert-base-uncased-finetuned-sst-2-english`](https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english),
+um checkpoint DistilBERT ajustado para análise de sentimento em inglês e
+distribuído sob licença Apache 2.0. O fluxo usa suas representações de texto
+como embeddings e preserva os rótulos IMDb como alvo dos classificadores.
 
 ## Estrutura do repositório
 
